@@ -43,7 +43,7 @@ nav button{padding:8px 2px;font-size:14px}
 </style>
 </head>
 <body>
-<h1>Range-cartes · One Piece <small style="color:var(--mu)">v2</small></h1>
+<h1>Range-cartes · One Piece <small style="color:var(--mu)">v3</small></h1>
 
 <section id="scan" class="on">
   <div class="cam"><video id="video" playsinline muted></video><div class="guide"></div><div id="peek" hidden></div></div>
@@ -51,11 +51,13 @@ nav button{padding:8px 2px;font-size:14px}
   <button class="main" id="shoot">Activer la caméra</button>
   <div class="chips">
     <button id="auto" class="on">Auto : oui</button>
-    <button id="lang">Langue : FR</button>
+    <button id="fr">FR</button>
+    <button id="en">EN</button>
     <button id="torch" hidden>Lampe</button>
   </div>
   <div id="zoomBox" hidden><label for="zoom">Zoom</label><input type="range" id="zoom"></div>
-  <div class="row"><input id="manual" placeholder="Ou tape le numéro" autocapitalize="characters" autocomplete="off"><button id="go" style="flex:0 0 80px">OK</button></div>
+  <div class="row"><input id="manual" placeholder="Numéro ou nom" autocapitalize="characters" autocomplete="off"><button id="go" style="flex:0 0 80px">OK</button></div>
+  <div id="suggest" class="thumbs"></div>
   <div class="box" id="lastBox" hidden></div>
   <div class="box" id="sessionBox" hidden>
     <b id="sessionCount"></b>
@@ -66,6 +68,7 @@ nav button{padding:8px 2px;font-size:14px}
 
 <section id="sort">
   <p class="hint">Cartes validées, dans l'ordre des tiroirs. Coche au fur et à mesure.</p>
+  <button id="checkAll" style="width:100%">Tout cocher</button>
   <div id="todo"></div>
   <button id="clearTodo" style="width:100%;margin-top:12px">Retirer les cartes cochées</button>
 </section>
@@ -82,6 +85,7 @@ nav button{padding:8px 2px;font-size:14px}
   <div class="box"><p>Exporte après chaque session : c'est aussi ta sauvegarde.</p>
     <button class="main" id="export">Exporter en Excel</button>
     <label for="import">Restaurer depuis un export</label><input type="file" id="import" accept=".xlsx"></div>
+  <div class="box"><p class="hint" id="catInfo"></p><button id="refresh">Actualiser la base</button></div>
   <div class="box"><p class="hint">Test de la base (à me copier si une image ou une version manque).</p>
     <button id="diag">Tester la base</button><pre id="diagOut" style="white-space:pre-wrap;word-break:break-all;font-size:12px"></pre></div>
 </section>
@@ -145,10 +149,9 @@ async function raw(id) {
   if (!r.ok) throw new Error('HTTP ' + r.status);
   return r.json();
 }
-async function versions(id) {
-  if (cache[id]) return cache[id];
-  const data = await raw(id), seen = new Set();
-  const list = (Array.isArray(data) ? data : [data]).filter(c => c && c.card_name).map(c => {
+function toVersions(cards) {
+  const seen = new Set();
+  return cards.map(c => {
     const img = c.card_image || Object.values(c).find(v => typeof v === 'string' && /^https:.*\.(png|jpe?g|webp)/i.test(v)) || '';
     const tags = String(c.card_name).match(/\(([^)]*[A-Za-z][^)]*)\)/g);
     let ver = tags ? tags.join(' ').replace(/[()]/g, '') : 'Normale';
@@ -156,9 +159,56 @@ async function versions(id) {
     seen.add(ver);
     return { ver, name: c.card_name, color: colorFr(c.card_color), type: TYPES[c.card_type] || c.card_type || '', img };
   }).sort((a, b) => (a.ver !== 'Normale') - (b.ver !== 'Normale'));
+}
+async function versions(id) {
+  if (catalogue.cards[id]) return catalogue.cards[id];
+  if (cache[id]) return cache[id];
+  const data = await raw(id);
+  const list = toVersions((Array.isArray(data) ? data : [data]).filter(c => c && c.card_name));
   if (!list.length) throw new Error('inconnue');
   cache[id] = list; store('cache', cache);
   return list;
+}
+
+// Liste complète des cartes, rechargée une fois par jour
+let catalogue = load('catalogue', { day: '', cards: {} });
+const catInfo = () => $('catInfo').textContent = Object.keys(catalogue.cards).length + ' cartes connues' + (catalogue.day ? ', mise à jour le ' + catalogue.day : '');
+async function loadCatalogue(force) {
+  const day = new Date().toLocaleDateString('fr-BE');
+  catInfo();
+  if (!force && catalogue.day === day) return;
+  const results = await Promise.allSettled(['allSetCards/', 'allSTCards/', 'allPromoCards/'].map(async p => {
+    const r = await fetch(API + p); if (!r.ok) throw new Error(); return r.json();
+  }));
+  const byId = {};
+  for (const res of results) {
+    if (res.status !== 'fulfilled' || !Array.isArray(res.value)) continue;
+    for (const c of res.value) {
+      const id = parseId(String(c.card_set_id || c.card_image_id || c.card_id || ''));
+      if (id && c.card_name) (byId[id] = byId[id] || []).push(c);
+    }
+  }
+  if (!Object.keys(byId).length) { $('catInfo').textContent = 'Base complète inaccessible : recherche carte par carte.'; return; }
+  const cards = { ...catalogue.cards };
+  for (const id in byId) cards[id] = toVersions(byId[id]);
+  catalogue = { day: results.every(r => r.status === 'fulfilled') ? day : '', cards };
+  cache = {}; store('cache', cache); store('catalogue', catalogue); catInfo();
+}
+
+// Recoupement du numéro et du nom
+const norm = t => String(t).replace(/\([^)]*\)/g, '').normalize('NFD').toUpperCase().replace(/[^A-Z]/g, '');
+const named = text => { const t = norm(text); return Object.keys(catalogue.cards).filter(id => { const n = norm(catalogue.cards[id][0].name); return n.length >= 4 && t.includes(n); }); };
+const near = (a, b) => a.length === b.length && [...a].filter((x, i) => x !== b[i]).length <= 1;
+function resolve(numText, nameText) {
+  const id = parseId(numText), names = nameText ? named(nameText) : [];
+  if (id && catalogue.cards[id]) return { id, sure: names.includes(id), names };
+  const digits = (numText.match(/-\s*(\d{3})/) || [])[1];
+  const match = names.filter(x => id ? near(id, x) : digits && x.endsWith('-' + digits));
+  if (match.length === 1) return { id: match[0], sure: false, names };
+  return { id, sure: false, names };
+}
+function suggest(ids) {
+  $('suggest').replaceChildren(...ids.slice(0, 30).map(id => el('button', { onclick: () => { addScan(id); $('suggest').replaceChildren(); } }, picture({ ...catalogue.cards[id][0], id }), id)));
 }
 
 // Session de scan
@@ -196,7 +246,12 @@ function renderScan() {
       el('div', { className: 'hint', textContent: [c.type, c.lang].filter(Boolean).join(' · ') }),
       el('div', { className: 'row' }, step(-1), qty, step(1)),
       el('a', { href: market(c.id), target: '_blank', rel: 'noopener', textContent: 'Cardmarket' }))),
-    thumbs, alt || '');
+    thumbs, alt || '', el('button', { textContent: 'Corriger à la main', onclick: () => {
+      const name = prompt('Nom de la carte', c.name); if (name !== null) c.name = name;
+      const color = prompt('Couleur (Rouge, Vert, Bleu, Violet, Noir, Jaune)', c.color); if (color !== null) c.color = color.trim();
+      const type = prompt('Type (Leader, Personnage, Événement, Lieu)', c.type); if (type !== null) c.type = type.trim();
+      saveAll(); renderScan();
+    } }));
   $('sessionCount').textContent = 'Session : ' + session.reduce((n, x) => n + x.qty, 0) + ' carte(s)';
   $('sessionItems').replaceChildren(...[...session].reverse().map(x => el('div', { className: 'item' }, picture(x),
     el('div', {}, x.qty + ' × ' + x.id + ' ' + x.name, el('small', { textContent: where(x) + ' · ' + x.ver + ' · ' + x.lang })),
@@ -222,11 +277,12 @@ function renderSort() {
   const out = [];
   for (const c of [...todo].sort(byPlace)) {
     if (where(c) !== last) { last = where(c); out.push(el('h2', { textContent: 'Tiroir ' + last })); }
-    const box = el('input', { type: 'checkbox', checked: !!c.done, onchange: () => { c.done = box.checked; saveAll(); } });
+    const box = el('input', { type: 'checkbox', checked: !!c.done, onchange: () => { c.done = box.checked; saveAll(); renderSort(); } });
     out.push(el('label', { className: 'item' }, box, picture(c), el('div', {}, c.qty + ' × ' + c.id + ' ' + c.name, el('small', { textContent: [c.type, c.ver, c.lang].filter(Boolean).join(' · ') }))));
   }
   if (!out.length) out.push(el('p', { textContent: 'Rien à ranger.' }));
   $('todo').replaceChildren(...out);
+  $('checkAll').textContent = todo.length && todo.every(c => c.done) ? 'Tout décocher' : 'Tout cocher';
 }
 $('clearTodo').onclick = () => { todo = todo.filter(c => !c.done); saveAll(); renderSort(); };
 
@@ -279,24 +335,42 @@ async function startCamera() {
     z.oninput = () => apply({ zoom: Number(z.value) });
   }
 }
-// Lit le bas de la carte cadrée ; "variant" alterne les zones et les contrastes
-async function readFrame(variant) {
-  if (!worker) {
-    const w = await Tesseract.createWorker('eng');
-    await w.setParameters({ tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-', tessedit_pageseg_mode: '11' });
-    worker = w;
+// Noir et blanc net : seuil calculé sur l'image (méthode d'Otsu)
+function threshold(x, w, h, invert) {
+  const d = x.getImageData(0, 0, w, h), p = d.data, hist = new Array(256).fill(0);
+  for (let i = 0; i < p.length; i += 4) { p[i] = Math.round(.3 * p[i] + .6 * p[i + 1] + .1 * p[i + 2]); hist[p[i]]++; }
+  const total = w * h, sum = hist.reduce((a, n, i) => a + n * i, 0);
+  let count = 0, part = 0, best = 0, cut = 128;
+  for (let i = 0; i < 256; i++) {
+    count += hist[i]; part += i * hist[i];
+    if (!count || count === total) continue;
+    const diff = part / count - (sum - part) / (total - count), score = count * (total - count) * diff * diff;
+    if (score > best) { best = score; cut = i; }
   }
+  for (let i = 0; i < p.length; i += 4) p[i] = p[i + 1] = p[i + 2] = (p[i] > cut) !== invert ? 255 : 0;
+  x.putImageData(d, 0, 0);
+}
+async function ocr(area, variant, letters) {
   const v = $('video'), box = v.getBoundingClientRect(), g = document.querySelector('.guide').getBoundingClientRect();
-  if (!v.videoWidth || !box.width) return null;
+  if (!v.videoWidth || !box.width) return '';
   const s = Math.max(box.width / v.videoWidth, box.height / v.videoHeight);
   const offX = (v.videoWidth * s - box.width) / 2, offY = (v.videoHeight * s - box.height) / 2;
-  const [from, part] = [[.5, .5], [0, 1]][variant % 4 < 2 ? 0 : 1];
-  const sx = (g.left - box.left + g.width * from + offX) / s, sw = g.width * part / s;
-  const sy = (g.top - box.top + g.height * .84 + offY) / s, sh = g.height * .16 / s;
-  const c = el('canvas', { width: 1400, height: Math.round(1400 * sh / sw) }), x = c.getContext('2d');
-  x.filter = 'grayscale(1) contrast(1.8)' + (variant % 2 ? ' invert(1)' : '');
+  const [left, top, width, height] = area;
+  const sx = (g.left - box.left + g.width * left + offX) / s, sw = g.width * width / s;
+  const sy = (g.top - box.top + g.height * top + offY) / s, sh = g.height * height / s;
+  const c = el('canvas', { width: 1400, height: Math.round(1400 * sh / sw) }), x = c.getContext('2d', { willReadFrequently: true });
   x.drawImage(v, sx, sy, sw, sh, 0, 0, c.width, c.height);
-  return parseId((await worker.recognize(c)).data.text);
+  threshold(x, c.width, c.height, variant % 2 === 1);
+  await worker.setParameters({ tessedit_char_whitelist: letters, tessedit_pageseg_mode: '11' });
+  return (await worker.recognize(c)).data.text;
+}
+// Numéro en bas à droite, puis nom un peu plus haut
+async function readFrame(variant) {
+  if (!worker) worker = await Tesseract.createWorker('eng');
+  const area = variant % 4 < 2 ? [.5, .86, .5, .14] : [0, .82, 1, .18];
+  const num = await ocr(area, variant, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-');
+  const name = Object.keys(catalogue.cards).length ? await ocr([0, .74, 1, .18], variant, '') : '';
+  return resolve(num, name);
 }
 let turn = 0;
 async function tick() {
@@ -304,12 +378,12 @@ async function tick() {
     busy = true;
     try {
       // on garde le même réglage tant qu'une lecture attend sa confirmation
-      const id = await readFrame(candidate ? turn : ++turn);
+      const read = await readFrame(candidate ? turn : ++turn), id = read && read.id;
       if (!id) { candidate = null; if (++misses >= 5) held = null; }
       else {
         misses = 0;
         if (id !== held) {
-          if (id === candidate) { held = id; candidate = null; addScan(id); }
+          if (read.sure || id === candidate) { held = id; candidate = null; addScan(id); }
           else candidate = id;
         }
       }
@@ -329,52 +403,74 @@ $('shoot').onclick = async () => {
       while (busy) await new Promise(r => setTimeout(r, 100));
       busy = true;
       try {
-        let id = null;
-        for (let i = 0; i < 4 && !id; i++) id = await readFrame(i);
-        if (id) { held = id; addScan(id); } else $('status').textContent = 'Pas lu. Rapproche-toi, évite les reflets, ou tape le numéro.';
+        let id = null, names = [];
+        for (let i = 0; i < 4 && !id; i++) { const r = await readFrame(i); if (r) { id = r.id; if (r.names.length) names = r.names; } }
+        if (id) { held = id; addScan(id); }
+        else { suggest(names); $('status').textContent = names.length ? 'Numéro illisible : choisis la carte ci-dessous.' : 'Pas lu. Évite les reflets, ou tape le numéro ou le nom.'; }
       } finally { busy = false; }
     }
   } catch (e) { $('status').textContent = stream ? 'La lecture a échoué, réessaie.' : 'Caméra indisponible : autorise-la dans Chrome.'; }
   b.disabled = false;
 };
 $('auto').onclick = () => { auto = !auto; $('auto').textContent = 'Auto : ' + (auto ? 'oui' : 'non'); $('auto').classList.toggle('on', auto); };
-$('lang').onclick = () => { lang = lang === 'FR' ? 'EN' : 'FR'; store('lang', lang); $('lang').textContent = 'Langue : ' + lang; };
+function setLang(l) { lang = l; store('lang', l); $('fr').classList.toggle('on', l === 'FR'); $('en').classList.toggle('on', l === 'EN'); }
+$('fr').onclick = () => setLang('FR'); $('en').onclick = () => setLang('EN');
+$('checkAll').onclick = () => { const all = todo.every(c => c.done); todo.forEach(c => c.done = !all); saveAll(); renderSort(); };
 $('go').onclick = () => {
-  const id = parseId($('manual').value);
-  if (id) { addScan(id); $('manual').value = ''; } else $('status').textContent = 'Numéro non reconnu (ex. OP01-016).';
+  const text = $('manual').value.trim(), id = parseId(text);
+  if (id) { addScan(id); $('manual').value = ''; suggest([]); return; }
+  const q = norm(text), found = q.length < 3 ? [] : Object.keys(catalogue.cards).filter(i => norm(catalogue.cards[i][0].name).includes(q));
+  suggest(found);
+  $('status').textContent = found.length ? found.length + ' carte(s) trouvée(s), les 30 premières au maximum.' : 'Rien trouvé (essaie un numéro, ex. OP01-016).';
 };
 $('manual').onkeydown = e => { if (e.key === 'Enter') $('go').onclick(); };
 
-// Export Excel
-const HEAD = ['Tiroir', 'Set', 'Couleur', 'Type', 'Numéro', 'Nom', 'Version', 'Langue', 'Quantité', 'Playset', 'Emplacement', 'Cardmarket'];
+// Export Excel : "One Piece" pour filtrer, "Par tiroir" pour lire et imprimer
+const FONT = 'Montserrat';
+const HEAD = ['Numéro', 'Nom', 'Quantité', 'Version', 'Langue', 'Type', 'Couleur', 'Set', 'Tiroir', 'Playset', 'Emplacement', 'Cardmarket'];
+const WIDTHS = [14, 36, 11, 18, 9, 15, 14, 9, 9, 14, 24, 13];
+const solid = argb => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } });
+const tintOf = c => TINT[(c.color || '').split('-')[0]] || 'FFFFFFFF';
 function paint(ws, widths) {
   widths.forEach((w, i) => ws.getColumn(i + 1).width = w);
-  ws.getRow(1).eachCell(c => { c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1C2128' } }; });
-  ws.getRow(1).height = 22; ws.views = [{ state: 'frozen', ySplit: 1 }];
+  const head = ws.getRow(1); head.height = 28;
+  head.eachCell(c => { c.font = { name: FONT, bold: true, color: { argb: 'FFFFC83D' } }; c.fill = solid('FF1C2128'); c.alignment = { vertical: 'middle', horizontal: 'center' }; });
+  ws.pageSetup = { orientation: 'landscape', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: '1:1' };
+}
+function cardRow(ws, c, t) {
+  const r = ws.addRow([c.id, c.name, c.qty, c.ver, c.lang, c.type, c.color, setOf(c.id), drawer(c.id), playset(c, t), where(c), { text: 'Voir ↗', hyperlink: market(c.id) }]);
+  r.height = 22;
+  r.eachCell({ includeEmpty: true }, (cell, i) => {
+    cell.font = { name: FONT, size: i <= 3 ? 11 : 10, bold: i <= 3 };
+    cell.fill = solid(tintOf(c));
+    cell.alignment = { vertical: 'middle', horizontal: i === 2 || i === 4 || i === 11 ? 'left' : 'center', indent: i === 2 ? 1 : 0 };
+    cell.border = { bottom: { style: 'thin', color: { argb: 'FFFFFFFF' } } };
+  });
+  r.getCell(12).font = { name: FONT, size: 10, color: { argb: 'FF0563C1' }, underline: true };
 }
 async function workbook() {
-  const wb = new ExcelJS.Workbook(), t = totals();
-  const sum = wb.addWorksheet('Résumé'), ws = wb.addWorksheet('One Piece');
+  const wb = new ExcelJS.Workbook(), t = totals(), cards = [...coll].sort(byPlace);
+  const sum = wb.addWorksheet('Résumé'), ws = wb.addWorksheet('One Piece'), per = wb.addWorksheet('Par tiroir');
   sum.addRow(['Tiroir', 'Set', 'Couleur', 'Cartes']);
   const groups = {};
-  [...coll].sort(byPlace).forEach(c => { const k = [drawer(c.id), setOf(c.id), c.color]; groups[k] = groups[k] || [...k, 0]; groups[k][3] += c.qty; });
-  Object.values(groups).forEach(r => sum.addRow(r));
-  sum.addRow(['Total', '', '', coll.reduce((n, c) => n + c.qty, 0)]).font = { bold: true };
-  paint(sum, [10, 12, 18, 10]);
-  ws.addRow(HEAD);
+  cards.forEach(c => { const k = [drawer(c.id), setOf(c.id), c.color]; groups[k] = groups[k] || { c, row: [...k, 0] }; groups[k].row[3] += c.qty; });
+  Object.values(groups).forEach(g => { const r = sum.addRow(g.row); r.height = 20; r.eachCell(cell => { cell.font = { name: FONT }; cell.fill = solid(tintOf(g.c)); cell.alignment = { vertical: 'middle', horizontal: 'center' }; }); });
+  const total = sum.addRow(['Total', '', '', coll.reduce((n, c) => n + c.qty, 0)]);
+  total.eachCell(cell => { cell.font = { name: FONT, bold: true, size: 13 }; cell.alignment = { horizontal: 'center' }; });
+  paint(sum, [12, 14, 20, 12]);
+  ws.addRow(HEAD); cards.forEach(c => cardRow(ws, c, t));
+  paint(ws, WIDTHS); ws.views = [{ state: 'frozen', xSplit: 2, ySplit: 1 }]; ws.autoFilter = 'A1:L1';
+  per.addRow(HEAD);
   let last = '';
-  for (const c of [...coll].sort(byPlace)) {
-    const r = ws.addRow([drawer(c.id), setOf(c.id), c.color, c.type, c.id, c.name, c.ver, c.lang, c.qty, playset(c, t), where(c), { text: 'Voir', hyperlink: market(c.id) }]);
-    const tint = TINT[(c.color || '').split('-')[0]] || 'FFFFFFFF';
-    const newGroup = where(c) !== last; last = where(c);
-    r.eachCell({ includeEmpty: true }, cell => {
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: tint } };
-      cell.border = { bottom: { style: 'hair', color: { argb: 'FFBBBBBB' } }, top: newGroup ? { style: 'medium' } : undefined };
-    });
-    r.getCell(12).font = { color: { argb: 'FF0563C1' }, underline: true };
+  for (const c of cards) {
+    if (where(c) !== last) {
+      last = where(c);
+      const r = per.addRow(['Tiroir ' + last]); per.mergeCells(r.number, 1, r.number, HEAD.length); r.height = 30;
+      r.getCell(1).font = { name: FONT, bold: true, size: 14, color: { argb: 'FFFFFFFF' } }; r.getCell(1).fill = solid('FF39424F'); r.getCell(1).alignment = { vertical: 'middle', indent: 1 };
+    }
+    cardRow(per, c, t);
   }
-  paint(ws, [8, 9, 14, 13, 12, 34, 18, 8, 10, 13, 24, 12]);
-  ws.autoFilter = 'A1:L1';
+  paint(per, WIDTHS); per.views = [{ state: 'frozen', ySplit: 1 }];
   return wb;
 }
 $('export').onclick = async () => {
@@ -409,6 +505,7 @@ async function complete() {
   }
   saveAll(); renderList();
 }
+$('refresh').onclick = async () => { $('refresh').disabled = true; await loadCatalogue(true); await complete(); $('refresh').disabled = false; };
 $('diag').onclick = async () => {
   try { $('diagOut').textContent = JSON.stringify(await raw('OP01-016'), null, 1).slice(0, 2500); }
   catch (e) { $('diagOut').textContent = 'Échec : ' + e.message; }
@@ -419,7 +516,8 @@ function go(name) {
   if (name === 'sort') renderSort();
 }
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => go(b.dataset.s));
-$('lang').textContent = 'Langue : ' + lang;
+setLang(lang);
+loadCatalogue();
 renderScan(); renderSort(); renderList(); complete(); tick();
 </script>
 </body>
