@@ -27,253 +27,400 @@ video{width:100%;height:100%;object-fit:cover}
 a{color:var(--ac)}
 nav{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;padding:10px 14px calc(10px + env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--line)}
 nav button{flex:1}nav button.on{border-color:var(--ac);color:var(--ac)}
+.cam{aspect-ratio:3/4}.guide{left:50%;top:50%;width:auto;height:92%;max-width:94%;aspect-ratio:63/88;transform:translate(-50%,-50%);box-shadow:0 0 0 999px rgba(0,0,0,.35)}
+.guide::after{content:"";position:absolute;left:4px;right:4px;bottom:4px;height:13%;border:1px dashed var(--ac);border-radius:6px}
+.last{display:flex;gap:12px}.last img,.ph{width:96px;aspect-ratio:63/88;border-radius:6px;background:#000;object-fit:cover;flex:none}
+.last>div{flex:1;min-width:0}.where{font-size:22px;font-weight:800;color:var(--ac)}
+.thumbs{display:flex;gap:8px;overflow-x:auto;margin-top:8px}.thumbs button{flex:none;width:80px;padding:4px;font-size:11px}.thumbs img{width:100%;display:block;border-radius:4px}.thumbs button.on,.chips button.on{border-color:var(--ac);color:var(--ac)}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.tile{background:var(--card);border-radius:10px;padding:5px;font-size:11px;min-width:0}.tile img,.tile .ph{width:100%;display:block}.tile .row{gap:4px;margin-top:4px}.tile button{min-height:40px;padding:4px}
+.item img,.item .ph{width:44px;flex:none}.item div.ph{flex:none}
+.chips{display:flex;gap:8px;margin:8px 0}.chips>*{flex:1;min-width:0}
+h2{font-size:15px;color:var(--ac);margin:18px 0 4px}
+input[type=checkbox]{width:28px;min-height:28px;flex:none}
+input[type=range]{padding:0;border:0;background:none}
+nav button{padding:8px 2px;font-size:14px}
+#peek{position:absolute;left:8px;right:8px;top:8px;display:flex;gap:8px;align-items:center;background:rgba(17,20,24,.92);border-radius:10px;padding:6px}#peek[hidden]{display:none}#peek img,#peek .ph{width:52px}#peek b{color:var(--ac);display:block}
 </style>
 </head>
 <body>
-<h1>Range-cartes · One Piece</h1>
+<h1>Range-cartes · One Piece <small style="color:var(--mu)">v2</small></h1>
 
 <section id="scan" class="on">
-  <div class="cam"><video id="video" playsinline muted></video><div class="guide"></div></div>
-  <p class="hint" id="status">Active la caméra, puis place le numéro de la carte (ex. OP01-016) dans le cadre.</p>
+  <div class="cam"><video id="video" playsinline muted></video><div class="guide"></div><div id="peek" hidden></div></div>
+  <p class="hint" id="status">Active la caméra et cadre toute la carte, numéro en bas.</p>
   <button class="main" id="shoot">Activer la caméra</button>
-  <div class="row">
-    <input id="manual" placeholder="Ou tape le numéro" autocapitalize="characters" autocomplete="off">
-    <button id="go" style="flex:0 0 80px">OK</button>
+  <div class="chips">
+    <button id="auto" class="on">Auto : oui</button>
+    <button id="lang">Langue : FR</button>
+    <button id="torch" hidden>Lampe</button>
   </div>
-  <div class="box" id="result" hidden>
-    <div class="hint">Range dans le tiroir</div>
-    <div class="drawer" id="rDrawer"></div>
-    <div id="rSort" class="hint"></div>
-    <label for="rId">Numéro</label><input id="rId">
-    <label for="rName">Nom</label><input id="rName">
-    <div class="row">
-      <div><label for="rColor">Couleur</label><input id="rColor"></div>
-      <div><label for="rType">Type</label><input id="rType"></div>
-    </div>
-    <label for="rVar">Version</label>
-    <select id="rVar"><option>Normale</option><option>Alternative</option><option>SP / Manga</option><option>Promo</option></select>
-    <p class="hint" id="rValue" hidden>Grosse valeur et pas jouée ? Direction la boîte à toploaders.</p>
-    <label for="rQty">Quantité</label>
-    <div class="row"><button id="minus">−</button><input id="rQty" type="number" min="1" value="1" inputmode="numeric"><button id="plus">+</button></div>
-    <div class="row"><button class="main" id="add">Ajouter à ma collection</button></div>
-    <p><a id="rLink" target="_blank" rel="noopener">Voir sur Cardmarket</a></p>
+  <div id="zoomBox" hidden><label for="zoom">Zoom</label><input type="range" id="zoom"></div>
+  <div class="row"><input id="manual" placeholder="Ou tape le numéro" autocapitalize="characters" autocomplete="off"><button id="go" style="flex:0 0 80px">OK</button></div>
+  <div class="box" id="lastBox" hidden></div>
+  <div class="box" id="sessionBox" hidden>
+    <b id="sessionCount"></b>
+    <div id="sessionItems"></div>
+    <div class="row"><button id="undo">Annuler le dernier</button><button class="main" id="commit">Ajouter à la collection</button></div>
   </div>
+</section>
+
+<section id="sort">
+  <p class="hint">Cartes validées, dans l'ordre des tiroirs. Coche au fur et à mesure.</p>
+  <div id="todo"></div>
+  <button id="clearTodo" style="width:100%;margin-top:12px">Retirer les cartes cochées</button>
 </section>
 
 <section id="list">
   <input id="search" placeholder="Chercher un numéro ou un nom">
+  <div class="chips"><select id="fSet"></select><select id="fColor"></select><select id="fType"></select></div>
+  <div class="chips"><select id="fPlay"><option value="">Tous les playsets</option><option value="miss">Incomplets</option><option value="full">Complets</option><option value="over">Avec surplus</option></select><button id="view">Vue liste</button></div>
   <p class="hint" id="count"></p>
   <div id="items"></div>
 </section>
 
 <section id="files">
-  <div class="box">
-    <p>Exporte ton fichier Excel après chaque session : c'est aussi ta sauvegarde.</p>
+  <div class="box"><p>Exporte après chaque session : c'est aussi ta sauvegarde.</p>
     <button class="main" id="export">Exporter en Excel</button>
-    <label for="import">Restaurer depuis un export</label><input type="file" id="import" accept=".xlsx">
-  </div>
-  <div class="box">
-    <p class="hint">Test de la base de cartes (à me copier si le nom reste vide).</p>
-    <button id="diag">Tester la base</button>
-    <pre id="diagOut" style="white-space:pre-wrap;word-break:break-all;font-size:12px"></pre>
-  </div>
+    <label for="import">Restaurer depuis un export</label><input type="file" id="import" accept=".xlsx"></div>
+  <div class="box"><p class="hint">Test de la base (à me copier si une image ou une version manque).</p>
+    <button id="diag">Tester la base</button><pre id="diagOut" style="white-space:pre-wrap;word-break:break-all;font-size:12px"></pre></div>
 </section>
 
 <nav>
   <button data-s="scan" class="on">Scanner</button>
+  <button data-s="sort">Ranger</button>
   <button data-s="list">Collection</button>
   <button data-s="files">Fichier</button>
 </nav>
 
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 <script>
 const $ = id => document.getElementById(id);
-const API = 'https://optcgapi.com/api/sets/card/';
-const KEY = 'rangecartes.onepiece';
-let coll = [];
-try { coll = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) {}
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(coll)); } catch (e) { alert('Sauvegarde impossible : exporte ton Excel.'); } };
+const API = 'https://optcgapi.com/api/';
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem('rangecartes.' + k)) || d; } catch (e) { return d; } };
+const store = (k, v) => { try { localStorage.setItem('rangecartes.' + k, JSON.stringify(v)); } catch (e) { alert('Sauvegarde impossible : exporte ton Excel.'); } };
+let coll = load('onepiece', []), session = load('session', []), todo = load('todo', []), cache = load('cache', {});
+let lang = load('lang', 'FR'), view = load('view', 'grid'), auto = true;
+const saveAll = () => { store('onepiece', coll); store('session', session); store('todo', todo); };
+coll.forEach(c => c.lang = c.lang || 'FR');
+
+const COLORS = { Red: 'Rouge', Green: 'Vert', Blue: 'Bleu', Purple: 'Violet', Black: 'Noir', Yellow: 'Jaune' };
+const TINT = { Rouge: 'FFF4CCCC', Vert: 'FFD9EAD3', Bleu: 'FFCFE2F3', Violet: 'FFE4D7F5', Noir: 'FFD9D9D9', Jaune: 'FFFFF2CC' };
+const TYPES = { Leader: 'Leader', Character: 'Personnage', Event: 'Événement', Stage: 'Lieu' };
+const ORDER = ['Leader', 'Personnage', 'Événement', 'Lieu'];
+const colorFr = c => String(c || '').split(/[\s\/,]+/).filter(Boolean).map(x => COLORS[x] || x).join('-');
+const setOf = id => { const m = id.match(/^([A-Z]+)(\d*)-/); return !m ? '?' : m[2] ? m[1] + '-' + m[2] : m[1]; };
 
 // Plan des tiroirs : à modifier ici quand un set change de place
 function drawer(id) {
-  const m = id.match(/^([A-Z]+)(\d*)-/);
-  const set = m ? m[1] + m[2] : '';
-  const n = m ? Number(m[2]) : 0;
-  if (set === 'OP18') return { n: '15', sort: 'Couleur, puis type' };
-  if (set === 'EB05') return { n: '16', sort: 'Couleur, puis type' };
-  if ((m && m[1] === 'OP' && n > 18) || (m && m[1] === 'EB' && n > 5)) return { n: '18', sort: 'Set, couleur, puis type' };
-  return { n: '17', sort: 'Set, couleur, puis type' };
+  const s = setOf(id), [p, n] = s.split('-');
+  if (s === 'OP-18') return '15';
+  if (s === 'EB-05') return '16';
+  if ((p === 'OP' && Number(n) > 18) || (p === 'EB' && Number(n) > 5)) return '18';
+  return '17';
 }
+const where = c => drawer(c.id) + ' · ' + setOf(c.id) + ' / ' + (c.color || '?');
+const rank = t => { const i = ORDER.indexOf(t); return i < 0 ? 9 : i; };
+const byPlace = (a, b) => drawer(a.id).localeCompare(drawer(b.id)) || setOf(a.id).localeCompare(setOf(b.id)) || (a.color || '').localeCompare(b.color || '') || rank(a.type) - rank(b.type) || a.id.localeCompare(b.id);
 const market = id => 'https://www.cardmarket.com/en/OnePiece/Products/Search?searchString=' + encodeURIComponent(id);
+const keyOf = c => [c.id, c.ver, c.lang].join('|');
 
-// Lit un numéro dans un texte, en corrigeant les confusions fréquentes (O/0, I/1)
+function el(tag, props, ...kids) { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; }
+const picture = c => c.img && c.img.startsWith('https://') ? el('img', { src: c.img, alt: c.id, loading: 'lazy' }) : el('div', { className: 'ph' });
+
 function parseId(text) {
-  const t = text.toUpperCase().replace(/\s+/g, '').replace(/[—–_]/g, '-');
-  const digits = s => s.replace(/[OQD]/g, '0').replace(/[IL|]/g, '1').replace(/S/g, '5').replace(/B/g, '8');
+  const t = text.toUpperCase().replace(/[ \t]+/g, '').replace(/[—–_]/g, '-');
+  const d = s => s.replace(/[OQD]/g, '0').replace(/[IL|]/g, '1').replace(/S/g, '5').replace(/B/g, '8');
   let m = t.match(/(0P|OP|ST|EB|PRB)([0-9OQDILSB]{2})-?([0-9OQDILSB]{3})/);
-  if (m) return (m[1] === '0P' ? 'OP' : m[1]) + digits(m[2]) + '-' + digits(m[3]);
-  m = t.match(/P-([0-9OQDILSB]{3})/);
-  return m ? 'P-' + digits(m[1]) : null;
+  if (m) return (m[1] === '0P' ? 'OP' : m[1]) + d(m[2]) + '-' + d(m[3]);
+  m = t.match(/(?:^|[^A-Z])P-([0-9OQDILSB]{3})/);
+  return m ? 'P-' + d(m[1]) : null;
 }
 
-async function lookup(id) {
-  const r = await fetch(API + encodeURIComponent(id) + '/');
+// Base de cartes : une entrée par version trouvée
+const path = id => id.startsWith('ST') ? 'decks/card/' : id.startsWith('P-') ? 'promos/card/' : 'sets/card/';
+async function raw(id) {
+  const r = await fetch(API + path(id) + encodeURIComponent(id) + '/');
   if (!r.ok) throw new Error('HTTP ' + r.status);
   return r.json();
 }
+async function versions(id) {
+  if (cache[id]) return cache[id];
+  const data = await raw(id), seen = new Set();
+  const list = (Array.isArray(data) ? data : [data]).filter(c => c && c.card_name).map(c => {
+    const img = c.card_image || Object.values(c).find(v => typeof v === 'string' && /^https:.*\.(png|jpe?g|webp)/i.test(v)) || '';
+    const tags = String(c.card_name).match(/\(([^)]*[A-Za-z][^)]*)\)/g);
+    let ver = tags ? tags.join(' ').replace(/[()]/g, '') : 'Normale';
+    while (seen.has(ver)) ver += ' bis';
+    seen.add(ver);
+    return { ver, name: c.card_name, color: colorFr(c.card_color), type: TYPES[c.card_type] || c.card_type || '', img };
+  }).sort((a, b) => (a.ver !== 'Normale') - (b.ver !== 'Normale'));
+  if (!list.length) throw new Error('inconnue');
+  cache[id] = list; store('cache', cache);
+  return list;
+}
 
-let request = 0;
-async function show(id) {
-  const mine = ++request;
-  $('result').hidden = false;
-  $('rId').value = id;
-  ['rName', 'rColor', 'rType'].forEach(f => $(f).value = '');
-  $('rVar').value = 'Normale'; $('rValue').hidden = true; $('rQty').value = 1;
-  refresh();
-  $('status').textContent = 'Recherche de ' + id + '…';
+// Session de scan
+let pending = [], audio = null;
+function beep() {
   try {
-    const data = await lookup(id);
-    if (mine !== request) return;
-    const c = Array.isArray(data) ? data[0] : data;
-    if (!c || !c.card_name) throw new Error('inconnue');
-    $('rName').value = c.card_name;
-    $('rColor').value = c.card_color || '';
-    $('rType').value = c.card_type || '';
-    $('status').textContent = 'Trouvée. Vérifie la version et la quantité.';
-  } catch (e) {
-    if (mine === request) $('status').textContent = 'Carte non trouvée dans la base : complète à la main.';
+    audio = audio || new AudioContext();
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.frequency.value = 880; g.gain.value = .15; o.connect(g).connect(audio.destination);
+    o.start(); o.stop(audio.currentTime + .12);
+  } catch (e) {}
+  if (navigator.vibrate) navigator.vibrate(80);
+}
+function addScan(id) {
+  const e = { id, lang, ver: 'Normale', name: '', color: '', type: '', img: '', qty: 1 };
+  session.push(e); beep(); saveAll(); renderScan();
+  $('status').textContent = id + ' scannée. Carte suivante !';
+  pending.push(versions(id).then(v => { Object.assign(e, v[0]); saveAll(); renderScan(); })
+    .catch(() => { $('status').textContent = id + ' : absente de la base, vérifie le numéro.'; }));
+}
+function renderScan() {
+  const c = session[session.length - 1];
+  $('lastBox').hidden = $('sessionBox').hidden = !c;
+  $('peek').hidden = !c;
+  if (!c) return;
+  $('peek').replaceChildren(picture(c), el('div', {}, el('b', { textContent: where(c) }), c.id + ' ' + c.name));
+  const qty = el('b', { textContent: ' × ' + c.qty + ' ' });
+  const step = d => el('button', { textContent: d > 0 ? '+' : '−', onclick: () => { c.qty = Math.max(1, c.qty + d); saveAll(); renderScan(); } });
+  const thumbs = el('div', { className: 'thumbs' }, ...(cache[c.id] || []).map(v => el('button', { className: v.ver === c.ver ? 'on' : '', onclick: () => { Object.assign(c, v); saveAll(); renderScan(); } }, picture({ ...v, id: c.id }), v.ver)));
+  const alt = c.ver !== 'Normale' ? el('p', { className: 'hint', textContent: 'Grosse valeur et pas jouée ? Boîte à toploaders.' }) : null;
+  $('lastBox').replaceChildren(
+    el('div', { className: 'last' }, picture(c), el('div', {},
+      el('div', { className: 'where', textContent: where(c) }),
+      el('div', { textContent: c.id + ' ' + c.name }),
+      el('div', { className: 'hint', textContent: [c.type, c.lang].filter(Boolean).join(' · ') }),
+      el('div', { className: 'row' }, step(-1), qty, step(1)),
+      el('a', { href: market(c.id), target: '_blank', rel: 'noopener', textContent: 'Cardmarket' }))),
+    thumbs, alt || '');
+  $('sessionCount').textContent = 'Session : ' + session.reduce((n, x) => n + x.qty, 0) + ' carte(s)';
+  $('sessionItems').replaceChildren(...[...session].reverse().map(x => el('div', { className: 'item' }, picture(x),
+    el('div', {}, x.qty + ' × ' + x.id + ' ' + x.name, el('small', { textContent: where(x) + ' · ' + x.ver + ' · ' + x.lang })),
+    el('button', { textContent: '✕', onclick: () => { session.splice(session.indexOf(x), 1); saveAll(); renderScan(); } }))));
+}
+function merge(into, c) {
+  const old = into.find(x => keyOf(x) === keyOf(c) && !x.done);
+  if (old) old.qty += c.qty; else into.push({ ...c });
+}
+$('undo').onclick = () => { const c = session.pop(); saveAll(); renderScan(); if (c) $('status').textContent = c.id + ' annulée.'; };
+$('commit').onclick = async () => {
+  $('commit').disabled = true;
+  await Promise.allSettled(pending); pending = [];
+  session.forEach(c => { merge(coll, c); merge(todo, c); });
+  session = []; saveAll(); renderScan(); renderSort(); renderList();
+  $('commit').disabled = false;
+  go('sort');
+};
+
+// Liste de rangement
+function renderSort() {
+  let last = '';
+  const out = [];
+  for (const c of [...todo].sort(byPlace)) {
+    if (where(c) !== last) { last = where(c); out.push(el('h2', { textContent: 'Tiroir ' + last })); }
+    const box = el('input', { type: 'checkbox', checked: !!c.done, onchange: () => { c.done = box.checked; saveAll(); } });
+    out.push(el('label', { className: 'item' }, box, picture(c), el('div', {}, c.qty + ' × ' + c.id + ' ' + c.name, el('small', { textContent: [c.type, c.ver, c.lang].filter(Boolean).join(' · ') }))));
   }
-  $('result').scrollIntoView({ behavior: 'smooth' });
+  if (!out.length) out.push(el('p', { textContent: 'Rien à ranger.' }));
+  $('todo').replaceChildren(...out);
 }
-function refresh() {
-  const id = $('rId').value.trim().toUpperCase(), d = drawer(id);
-  $('rDrawer').textContent = d.n;
-  $('rSort').textContent = 'Tri dans le tiroir : ' + d.sort;
-  $('rLink').href = market(id);
+$('clearTodo').onclick = () => { todo = todo.filter(c => !c.done); saveAll(); renderSort(); };
+
+// Collection, filtres et playsets
+const target = c => c.type === 'Leader' ? 1 : 4;
+const totals = () => coll.reduce((m, c) => (m[c.id] = (m[c.id] || 0) + c.qty, m), {});
+const playset = (c, t) => { const d = t[c.id] - target(c); return d < 0 ? 'manque ' + -d : d > 0 ? 'surplus ' + d : 'playset OK'; };
+function fill(id, label, values) {
+  const s = $(id), old = s.value;
+  s.replaceChildren(el('option', { value: '', textContent: label }), ...[...new Set(values.filter(Boolean))].sort().map(v => el('option', { value: v, textContent: v })));
+  s.value = old; if (s.selectedIndex < 0) s.value = '';
 }
-$('rId').oninput = refresh;
-$('rVar').onchange = () => $('rValue').hidden = $('rVar').value === 'Normale';
-$('plus').onclick = () => $('rQty').value = Number($('rQty').value) + 1;
-$('minus').onclick = () => $('rQty').value = Math.max(1, Number($('rQty').value) - 1);
+function renderList() {
+  fill('fSet', 'Sets', coll.map(c => setOf(c.id))); fill('fColor', 'Couleurs', coll.map(c => c.color)); fill('fType', 'Types', coll.map(c => c.type));
+  const t = totals(), q = $('search').value.toLowerCase(), fs = $('fSet').value, fc = $('fColor').value, ft = $('fType').value, fp = $('fPlay').value;
+  const rows = coll.filter(c => {
+    const d = t[c.id] - target(c);
+    return (c.id + ' ' + c.name).toLowerCase().includes(q) && (!fs || setOf(c.id) === fs) && (!fc || c.color === fc) && (!ft || c.type === ft)
+      && (!fp || (fp === 'miss' ? d < 0 : fp === 'full' ? d >= 0 : d > 0));
+  }).sort(byPlace);
+  $('count').textContent = rows.reduce((n, c) => n + c.qty, 0) + ' cartes, ' + rows.length + ' lignes';
+  $('view').textContent = view === 'grid' ? 'Vue liste' : 'Vue images';
+  $('items').className = view === 'grid' ? 'grid' : '';
+  $('items').replaceChildren(...rows.map(c => {
+    const step = d => el('button', { textContent: d > 0 ? '+' : '−', onclick: () => {
+      if (c.qty + d < 1) { if (!confirm('Supprimer ' + c.id + ' ?')) return; coll.splice(coll.indexOf(c), 1); } else c.qty += d;
+      saveAll(); renderList(); } });
+    const info = el('small', { textContent: where(c) + ' · ' + playset(c, t) });
+    const title = c.qty + ' × ' + c.id;
+    return view === 'grid'
+      ? el('div', { className: 'tile' }, picture(c), el('b', { textContent: title }), info, el('div', { className: 'row' }, step(-1), step(1)))
+      : el('div', { className: 'item' }, picture(c), el('div', {}, title + ' ' + c.name, info, el('small', { textContent: c.ver + ' · ' + c.lang })), step(-1), step(1));
+  }));
+}
+['search', 'fSet', 'fColor', 'fType', 'fPlay'].forEach(i => $(i).oninput = renderList);
+$('view').onclick = () => { view = view === 'grid' ? 'list' : 'grid'; store('view', view); renderList(); };
+
+// Caméra
+let stream = null, worker = null, busy = false, held = null, candidate = null, misses = 0;
+async function startCamera() {
+  stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 2560 }, height: { ideal: 1440 } } });
+  $('video').srcObject = stream; await $('video').play();
+  const track = stream.getVideoTracks()[0], cap = track.getCapabilities ? track.getCapabilities() : {};
+  const apply = o => track.applyConstraints({ advanced: [o] }).catch(() => {});
+  if (cap.focusMode && cap.focusMode.includes('continuous')) apply({ focusMode: 'continuous' });
+  if (cap.torch) { let on = false; $('torch').hidden = false; $('torch').onclick = () => { on = !on; apply({ torch: on }); $('torch').classList.toggle('on', on); }; }
+  if (cap.zoom) {
+    const z = $('zoom'); $('zoomBox').hidden = false;
+    Object.assign(z, { min: cap.zoom.min, max: Math.min(cap.zoom.max, 4), step: .1, value: track.getSettings().zoom || cap.zoom.min });
+    z.oninput = () => apply({ zoom: Number(z.value) });
+  }
+}
+// Lit le bas de la carte cadrée ; "variant" alterne les zones et les contrastes
+async function readFrame(variant) {
+  if (!worker) {
+    const w = await Tesseract.createWorker('eng');
+    await w.setParameters({ tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-', tessedit_pageseg_mode: '11' });
+    worker = w;
+  }
+  const v = $('video'), box = v.getBoundingClientRect(), g = document.querySelector('.guide').getBoundingClientRect();
+  if (!v.videoWidth || !box.width) return null;
+  const s = Math.max(box.width / v.videoWidth, box.height / v.videoHeight);
+  const offX = (v.videoWidth * s - box.width) / 2, offY = (v.videoHeight * s - box.height) / 2;
+  const [from, part] = [[.5, .5], [0, 1]][variant % 4 < 2 ? 0 : 1];
+  const sx = (g.left - box.left + g.width * from + offX) / s, sw = g.width * part / s;
+  const sy = (g.top - box.top + g.height * .84 + offY) / s, sh = g.height * .16 / s;
+  const c = el('canvas', { width: 1400, height: Math.round(1400 * sh / sw) }), x = c.getContext('2d');
+  x.filter = 'grayscale(1) contrast(1.8)' + (variant % 2 ? ' invert(1)' : '');
+  x.drawImage(v, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  return parseId((await worker.recognize(c)).data.text);
+}
+let turn = 0;
+async function tick() {
+  if (auto && stream && !busy && $('scan').classList.contains('on') && !document.hidden) {
+    busy = true;
+    try {
+      // on garde le même réglage tant qu'une lecture attend sa confirmation
+      const id = await readFrame(candidate ? turn : ++turn);
+      if (!id) { candidate = null; if (++misses >= 5) held = null; }
+      else {
+        misses = 0;
+        if (id !== held) {
+          if (id === candidate) { held = id; candidate = null; addScan(id); }
+          else candidate = id;
+        }
+      }
+    } catch (e) { $('status').textContent = 'Lecture automatique en échec : essaie le scan manuel.'; }
+    busy = false;
+  }
+  setTimeout(tick, 250);
+}
+$('shoot').onclick = async () => {
+  const b = $('shoot');
+  b.disabled = true;
+  try {
+    if (audio) audio.resume(); else audio = new AudioContext();
+    if (!stream) { await startCamera(); b.textContent = 'Scan manuel'; $('status').textContent = 'Cadre toute la carte, numéro en bas.'; }
+    else {
+      $('status').textContent = 'Lecture…';
+      while (busy) await new Promise(r => setTimeout(r, 100));
+      busy = true;
+      try {
+        let id = null;
+        for (let i = 0; i < 4 && !id; i++) id = await readFrame(i);
+        if (id) { held = id; addScan(id); } else $('status').textContent = 'Pas lu. Rapproche-toi, évite les reflets, ou tape le numéro.';
+      } finally { busy = false; }
+    }
+  } catch (e) { $('status').textContent = stream ? 'La lecture a échoué, réessaie.' : 'Caméra indisponible : autorise-la dans Chrome.'; }
+  b.disabled = false;
+};
+$('auto').onclick = () => { auto = !auto; $('auto').textContent = 'Auto : ' + (auto ? 'oui' : 'non'); $('auto').classList.toggle('on', auto); };
+$('lang').onclick = () => { lang = lang === 'FR' ? 'EN' : 'FR'; store('lang', lang); $('lang').textContent = 'Langue : ' + lang; };
 $('go').onclick = () => {
   const id = parseId($('manual').value);
-  if (id) { show(id); $('manual').value = ''; }
-  else $('status').textContent = 'Numéro non reconnu (ex. OP01-016).';
+  if (id) { addScan(id); $('manual').value = ''; } else $('status').textContent = 'Numéro non reconnu (ex. OP01-016).';
 };
 $('manual').onkeydown = e => { if (e.key === 'Enter') $('go').onclick(); };
 
-$('add').onclick = () => {
-  const id = $('rId').value.trim().toUpperCase(), ver = $('rVar').value;
-  const qty = Math.max(1, Math.floor(Number($('rQty').value)) || 1);
-  if (!id) return;
-  const old = coll.find(c => c.id === id && c.ver === ver);
-  if (old) old.qty += qty;
-  else coll.push({ id, name: $('rName').value, color: $('rColor').value, type: $('rType').value, ver, qty });
-  save(); render();
-  $('result').hidden = true;
-  $('status').textContent = id + ' ajoutée → tiroir ' + drawer(id).n + '. Carte suivante !';
-  window.scrollTo({ top: 0, behavior: 'smooth' });
-};
-
-// Caméra et lecture du numéro
-let stream = null, worker = null;
-$('shoot').onclick = async () => {
-  const v = $('video'), b = $('shoot');
-  b.disabled = true;
-  try {
-    if (!stream) {
-      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } } });
-      v.srcObject = stream; await v.play();
-      b.textContent = 'Lire le numéro';
-      return;
-    }
-    $('status').textContent = 'Lecture…';
-    if (!worker) {
-      const w = await Tesseract.createWorker('eng');
-      await w.setParameters({ tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-', tessedit_pageseg_mode: '11' });
-      worker = w;
-    }
-    // Zone visible dans le cadre, en tenant compte du recadrage "cover"
-    const box = v.getBoundingClientRect(), s = Math.max(box.width / v.videoWidth, box.height / v.videoHeight);
-    const offX = (v.videoWidth * s - box.width) / 2, offY = (v.videoHeight * s - box.height) / 2;
-    const sx = (box.width * .15 + offX) / s, sy = (box.height * .42 + offY) / s;
-    const sw = box.width * .70 / s, sh = box.height * .14 / s;
-    const c = document.createElement('canvas');
-    c.width = 1200; c.height = Math.round(1200 * sh / sw);
-    const g = c.getContext('2d');
-    let id = null;
-    for (const filter of ['grayscale(1) contrast(1.8)', 'grayscale(1) contrast(1.8) invert(1)']) {
-      g.filter = filter;
-      g.drawImage(v, sx, sy, sw, sh, 0, 0, c.width, c.height);
-      id = parseId((await worker.recognize(c)).data.text);
-      if (id) break;
-    }
-    if (id) await show(id);
-    else $('status').textContent = 'Pas lu. Rapproche-toi, évite les reflets, ou tape le numéro.';
-  } catch (e) {
-    $('status').textContent = stream ? 'La lecture a échoué, réessaie ou tape le numéro.' : 'Caméra indisponible : autorise-la dans Chrome.';
-  } finally { b.disabled = false; }
-};
-
-function render() {
-  const q = $('search').value.toLowerCase();
-  const rows = coll.filter(c => (c.id + ' ' + c.name).toLowerCase().includes(q)).sort((a, b) => a.id.localeCompare(b.id));
-  $('count').textContent = coll.reduce((n, c) => n + c.qty, 0) + ' cartes, ' + coll.length + ' lignes';
-  $('items').replaceChildren(...rows.map(c => {
-    const el = document.createElement('div'); el.className = 'item';
-    const t = document.createElement('div'), a = document.createElement('small');
-    t.textContent = c.qty + ' × ' + c.id + ' ' + c.name;
-    a.textContent = 'Tiroir ' + drawer(c.id).n + ' · ' + c.ver;
-    t.append(a); el.append(t);
-    for (const [label, delta] of [['−', -1], ['+', 1]]) {
-      const b = document.createElement('button'); b.textContent = label;
-      b.onclick = () => {
-        if (c.qty + delta < 1) { if (!confirm('Supprimer ' + c.id + ' ?')) return; coll.splice(coll.indexOf(c), 1); }
-        else c.qty += delta;
-        save(); render();
-      };
-      el.append(b);
-    }
-    return el;
-  }));
+// Export Excel
+const HEAD = ['Tiroir', 'Set', 'Couleur', 'Type', 'Numéro', 'Nom', 'Version', 'Langue', 'Quantité', 'Playset', 'Emplacement', 'Cardmarket'];
+function paint(ws, widths) {
+  widths.forEach((w, i) => ws.getColumn(i + 1).width = w);
+  ws.getRow(1).eachCell(c => { c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1C2128' } }; });
+  ws.getRow(1).height = 22; ws.views = [{ state: 'frozen', ySplit: 1 }];
 }
-$('search').oninput = render;
-
-function workbook() {
-  const head = ['Numéro', 'Nom', 'Couleur', 'Type', 'Version', 'Quantité', 'Tiroir', 'Cardmarket'];
-  const rows = [...coll].sort((a, b) => a.id.localeCompare(b.id))
-    .map(c => [c.id, c.name, c.color, c.type, c.ver, c.qty, drawer(c.id).n, market(c.id)]);
-  const ws = XLSX.utils.aoa_to_sheet([head, ...rows]);
-  rows.forEach((r, i) => { ws['H' + (i + 2)].l = { Target: r[7] }; });
-  ws['!cols'] = [12, 32, 14, 12, 14, 10, 8, 70].map(wch => ({ wch }));
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'One Piece');
+async function workbook() {
+  const wb = new ExcelJS.Workbook(), t = totals();
+  const sum = wb.addWorksheet('Résumé'), ws = wb.addWorksheet('One Piece');
+  sum.addRow(['Tiroir', 'Set', 'Couleur', 'Cartes']);
+  const groups = {};
+  [...coll].sort(byPlace).forEach(c => { const k = [drawer(c.id), setOf(c.id), c.color]; groups[k] = groups[k] || [...k, 0]; groups[k][3] += c.qty; });
+  Object.values(groups).forEach(r => sum.addRow(r));
+  sum.addRow(['Total', '', '', coll.reduce((n, c) => n + c.qty, 0)]).font = { bold: true };
+  paint(sum, [10, 12, 18, 10]);
+  ws.addRow(HEAD);
+  let last = '';
+  for (const c of [...coll].sort(byPlace)) {
+    const r = ws.addRow([drawer(c.id), setOf(c.id), c.color, c.type, c.id, c.name, c.ver, c.lang, c.qty, playset(c, t), where(c), { text: 'Voir', hyperlink: market(c.id) }]);
+    const tint = TINT[(c.color || '').split('-')[0]] || 'FFFFFFFF';
+    const newGroup = where(c) !== last; last = where(c);
+    r.eachCell({ includeEmpty: true }, cell => {
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: tint } };
+      cell.border = { bottom: { style: 'hair', color: { argb: 'FFBBBBBB' } }, top: newGroup ? { style: 'medium' } : undefined };
+    });
+    r.getCell(12).font = { color: { argb: 'FF0563C1' }, underline: true };
+  }
+  paint(ws, [8, 9, 14, 13, 12, 34, 18, 8, 10, 13, 24, 12]);
+  ws.autoFilter = 'A1:L1';
   return wb;
 }
-$('export').onclick = () => XLSX.writeFile(workbook(), 'collection-tcg.xlsx');
+$('export').onclick = async () => {
+  const blob = new Blob([await (await workbook()).xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  const a = el('a', { href: URL.createObjectURL(blob), download: 'collection-tcg.xlsx' });
+  document.body.append(a); a.click(); a.remove();
+};
 $('import').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
   try {
-    const wb = XLSX.read(await f.arrayBuffer());
-    const next = XLSX.utils.sheet_to_json(wb.Sheets['One Piece'])
-      .filter(r => r['Numéro'] && r['Quantité'] > 0)
-      .map(r => ({ id: String(r['Numéro']), name: r['Nom'] || '', color: r['Couleur'] || '', type: r['Type'] || '', ver: r['Version'] || 'Normale', qty: Number(r['Quantité']) }));
+    const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await f.arrayBuffer());
+    const ws = wb.getWorksheet('One Piece'), head = ws.getRow(1).values, next = [];
+    ws.eachRow((row, n) => {
+      if (n === 1) return;
+      const get = name => { const i = head.indexOf(name); return i < 0 ? '' : String(row.getCell(i).value ?? ''); };
+      const c = { id: get('Numéro'), name: get('Nom'), color: colorFr(get('Couleur')), type: TYPES[get('Type')] || get('Type'), ver: get('Version') || 'Normale', lang: get('Langue') || 'FR', qty: Number(get('Quantité')), img: '' };
+      if (c.id && c.qty > 0) next.push(c);
+    });
     if (!next.length) throw new Error();
     if (coll.length && !confirm('Remplacer la collection actuelle par ce fichier ?')) return;
-    coll = next; save(); render();
+    coll = next; saveAll(); renderList(); complete();
   } catch (err) { alert('Fichier non reconnu : choisis un export de cette application.'); }
   e.target.value = '';
 };
+// Complète images, couleurs et types manquants (cartes de la v1 ou importées)
+async function complete() {
+  for (const c of coll.filter(c => !c.img)) {
+    try {
+      const list = await versions(c.id), v = list.find(x => x.ver === c.ver) || list[0];
+      Object.assign(c, { img: v.img, color: v.color, type: v.type, name: c.name || v.name });
+    } catch (e) {}
+  }
+  saveAll(); renderList();
+}
 $('diag').onclick = async () => {
-  try { $('diagOut').textContent = JSON.stringify(await lookup('OP01-001'), null, 1).slice(0, 1500); }
+  try { $('diagOut').textContent = JSON.stringify(await raw('OP01-016'), null, 1).slice(0, 2500); }
   catch (e) { $('diagOut').textContent = 'Échec : ' + e.message; }
 };
-document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
-  document.querySelectorAll('nav button, section').forEach(x => x.classList.remove('on'));
-  b.classList.add('on'); $(b.dataset.s).classList.add('on');
-});
-render();
+function go(name) {
+  document.querySelectorAll('nav button, section').forEach(x => x.classList.toggle('on', x.id === name || x.dataset.s === name));
+  if (name === 'list') renderList();
+  if (name === 'sort') renderSort();
+}
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => go(b.dataset.s));
+$('lang').textContent = 'Langue : ' + lang;
+renderScan(); renderSort(); renderList(); complete(); tick();
 </script>
 </body>
 </html>
