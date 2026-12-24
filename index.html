@@ -40,10 +40,11 @@ input[type=checkbox]{width:28px;min-height:28px;flex:none}
 input[type=range]{padding:0;border:0;background:none}
 nav button{padding:8px 2px;font-size:14px}
 #peek{position:absolute;left:8px;right:8px;top:8px;display:flex;gap:8px;align-items:center;background:rgba(17,20,24,.92);border-radius:10px;padding:6px}#peek[hidden]{display:none}#peek img,#peek .ph{width:52px}#peek b{color:var(--ac);display:block}
+.item button{padding:8px;min-width:44px}.item button.sel{border-color:var(--ac);color:var(--ac);font-weight:700}
 </style>
 </head>
 <body>
-<h1>Range-cartes · One Piece <small style="color:var(--mu)">v3</small></h1>
+<h1>Range-cartes · One Piece <small style="color:var(--mu)">v3.1</small></h1>
 
 <section id="scan" class="on">
   <div class="cam"><video id="video" playsinline muted></video><div class="guide"></div><div id="peek" hidden></div></div>
@@ -61,6 +62,7 @@ nav button{padding:8px 2px;font-size:14px}
   <div class="box" id="lastBox" hidden></div>
   <div class="box" id="sessionBox" hidden>
     <b id="sessionCount"></b>
+    <div class="chips"><button id="allFr">Tout en FR</button><button id="allEn">Tout en EN</button></div>
     <div id="sessionItems"></div>
     <div class="row"><button id="undo">Annuler le dernier</button><button class="main" id="commit">Ajouter à la collection</button></div>
   </div>
@@ -255,12 +257,14 @@ function renderScan() {
   $('sessionCount').textContent = 'Session : ' + session.reduce((n, x) => n + x.qty, 0) + ' carte(s)';
   $('sessionItems').replaceChildren(...[...session].reverse().map(x => el('div', { className: 'item' }, picture(x),
     el('div', {}, x.qty + ' × ' + x.id + ' ' + x.name, el('small', { textContent: where(x) + ' · ' + x.ver + ' · ' + x.lang })),
+    ...['FR', 'EN'].map(l => el('button', { textContent: l, className: x.lang === l ? 'sel' : '', onclick: () => { x.lang = l; saveAll(); renderScan(); } })),
     el('button', { textContent: '✕', onclick: () => { session.splice(session.indexOf(x), 1); saveAll(); renderScan(); } }))));
 }
 function merge(into, c) {
   const old = into.find(x => keyOf(x) === keyOf(c) && !x.done);
   if (old) old.qty += c.qty; else into.push({ ...c });
 }
+for (const [b, l] of [['allFr', 'FR'], ['allEn', 'EN']]) $(b).onclick = () => { session.forEach(x => x.lang = l); setLang(l); saveAll(); renderScan(); };
 $('undo').onclick = () => { const c = session.pop(); saveAll(); renderScan(); if (c) $('status').textContent = c.id + ' annulée.'; };
 $('commit').onclick = async () => {
   $('commit').disabled = true;
